@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, minimum-scale=1.0, maximum-scale=1.0">
+    <title>S-PULSE AR Photo Frame</title>
+    <script src="https://aframe.io/releases/1.2.0/aframe.min.js"></script>
+    <script src="https://raw.githack.com/AR-js-org/AR.js/master/aframe/build/aframe-ar.js"></script>
+    <style>
+        body { margin: 0; overflow: hidden; font-family: sans-serif; background-color: #000; }
+        
+        /* 1. フレームを画面中央にアスペクト比を維持して固定 */
+        #ar-frame-container {
+            position: fixed;
+            top: 0; left: 0;
+            width: 100vw; height: 100vh;
+            z-index: 10;
+            pointer-events: none; 
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+        #ar-frame {
+            max-width: 100%;  /* 横幅を画面に合わせる */
+            max-height: 100%; /* 高さも画面に合わせる */
+            object-fit: contain; /* 比率を潰さずに画面内に収める */
+            
+            /* 上部のテキスト（ONE FAMILY DAMONDE）を少し小さくし、画面内に収めるための調整 */
+            padding-top: 10vh; /* 画面の高さの10%分のパディングを追加 */
+        }
+
+        /* 📸 撮影ボタン */
+        #shutter-btn {
+            position: fixed;
+            bottom: 30px; left: 50%;
+            transform: translateX(-50%);
+            width: 70px; height: 70px;
+            background-color: rgba(255, 255, 255, 0.9);
+            border: 5px solid #ff7f00; /* オレンジの枠線 */
+            border-radius: 50%;
+            z-index: 20;
+            cursor: pointer;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.4);
+            outline: none; /* フォーカス時の青枠を消す */
+        }
+        #shutter-btn:active {
+            transform: translateX(-50%) scale(0.9); /* タップ時に少し縮小 */
+        }
+
+        /* 🖼️ 撮影後の写真ポップアップ表示（長押し保存用） */
+        #result-popup {
+            display: none;
+            position: fixed;
+            top: 0; left: 0;
+            width: 100vw; height: 100vh;
+            background: rgba(0,0,0,0.9);
+            z-index: 30;
+            justify-content: center;
+            align-items: center;
+            flex-direction: column;
+        }
+        #result-img {
+            max-width: 90%;
+            max-height: 70%;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.5);
+            border-radius: 8px;
+        }
+        .popup-text {
+            color: white;
+            font-size: 16px;
+            font-weight: bold;
+            margin: 15px 0;
+            text-align: center;
+        }
+        #close-btn {
+            background: #ff7f00; /* オレンジ */
+            color: white;
+            border: none;
+            padding: 10px 25px;
+            font-size: 14px;
+            border-radius: 20px;
+            cursor: pointer;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="ar-frame-container">
+        <img id="ar-frame" src="frame.png" alt="AR Frame" crossOrigin="anonymous">
+    </div>
+
+    <button id="shutter-btn"></button>
+
+    <div id="result-popup">
+        <p class="popup-text">画像を長押しして<br>「"写真"に追加」や「画像を保存」を<br>選んで保存してください！</p>
+        <img id="result-img" src="" alt="撮影された写真">
+        <button id="close-btn" onclick="closePopup()">もう一度撮る</button>
+    </div>
+
+    <a-scene embedded arjs="sourceType: webcam; debugUIEnabled: false;" vr-mode-ui="enabled: false">
+        <a-entity camera></a-entity>
+    </a-scene>
+
+    <script>
+        const shutterBtn = document.getElementById('shutter-btn');
+        const popup = document.getElementById('result-popup');
+        const resultImg = document.getElementById('result-img');
+
+        shutterBtn.addEventListener('click', () => {
+            const video = document.querySelector('video');
+            const frameImg = document.getElementById('ar-frame');
+
+            if (!video) return;
+
+            const canvas = document.createElement('canvas');
+            const ctx = canvas.getContext('2d');
+
+            // 写真のサイズをカメラ映像に合わせる
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+
+            // 1. まずカメラ映像をキャンバスに描画
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+            // 2. その上にフレーム画像を重ねて描画
+            // フレーム画像の比率を維持して画面内に収めるための計算
+            const frameRatio = frameImg.naturalWidth / frameImg.naturalHeight;
+            const canvasRatio = canvas.width / canvas.height;
+            let drawWidth, drawHeight, offsetX, offsetY;
+
+            if (frameRatio > canvasRatio) {
+                // フレームの方が横長の場合、横幅をキャンバスに合わせる
+                drawWidth = canvas.width;
+                drawHeight = canvas.width / frameRatio;
+                offsetX = 0;
+                offsetY = (canvas.height - drawHeight) / 2;
+            } else {
+                // フレームの方が縦長の場合、高さをキャンバスに合わせる
+                drawHeight = canvas.height;
+                drawWidth = canvas.height * frameRatio;
+                offsetX = (canvas.width - drawWidth) / 2;
+                offsetY = 0;
+            }
+
+            // フレームを描画
+            ctx.drawImage(frameImg, 0, 0, frameImg.naturalWidth, frameImg.naturalHeight,
+                                   offsetX, offsetY, drawWidth, drawHeight);
+
+            try {
+                // 3. 画像化してポップアップに表示
+                resultImg.src = canvas.toDataURL('image/png');
+                popup.style.display = 'flex';
+            } catch (err) {
+                console.error(err);
+                alert('エラーが発生しました。スクリーンショットでの撮影をお試しください。');
+            }
+        });
+
+        // ポップアップを閉じる関数
+        function closePopup() {
+            popup.style.display = 'none';
+        }
+    </script>
+</body>
+</html>
